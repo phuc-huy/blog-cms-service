@@ -1,0 +1,90 @@
+---
+import { isRequestAuthenticated } from "@/lib/auth"
+
+if (isRequestAuthenticated(Astro.request)) {
+    return Astro.redirect("/nimda")
+}
+---
+
+<!doctype html>
+<html lang="vi">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="robots" content="noindex, nofollow" />
+        <title>Đăng nhập | Content Hub Admin</title>
+    </head>
+    <body class="flex min-h-screen items-center justify-center bg-slate-100 p-4 text-slate-900 antialiased">
+        <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+            <h1 class="text-xl font-bold text-slate-900">Hub Admin Login</h1>
+            <p class="mt-1 text-sm text-slate-500">Đăng nhập để quản lý bài viết, dự án và assets.</p>
+
+            <form id="login-form" class="mt-6 space-y-4">
+                <div id="login-error" class="hidden rounded-lg bg-red-50 p-3 text-xs font-medium text-red-700"></div>
+
+                <div>
+                    <label for="username" class="block text-xs font-medium text-slate-700 mb-1">
+                        Tên đăng nhập
+                    </label>
+                    <input
+                        id="username"
+                        name="username"
+                        type="text"
+                        required
+                        autocomplete="username"
+                        class="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                </div>
+
+                <div>
+                    <label for="password" class="block text-xs font-medium text-slate-700 mb-1">
+                        Mật khẩu
+                    </label>
+                    <input
+                        id="password"
+                        name="password"
+                        type="password"
+                        required
+                        autocomplete="current-password"
+                        class="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                </div>
+
+                <button
+                    type="submit"
+                    class="h-10 w-full rounded-lg bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
+                >
+                    Đăng nhập
+                </button>
+            </form>
+        </div>
+
+        <script>
+            const form = document.getElementById("login-form") as HTMLFormElement | null
+            const errEl = document.getElementById("login-error")
+
+            form?.addEventListener("submit", async (e) => {
+                e.preventDefault()
+                errEl?.classList.add("hidden")
+                const fd = new FormData(form)
+                const res = await fetch("/api/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        username: fd.get("username"),
+                        password: fd.get("password")
+                    })
+                })
+                if (res.ok) {
+                    window.location.href = "/nimda"
+                } else {
+                    const j = await res.json().catch(() => ({}))
+                    if (errEl) {
+                        errEl.textContent = j.message || "Sai tài khoản hoặc mật khẩu"
+                        errEl.classList.remove("hidden")
+                    }
+                }
+            })
+        </script>
+    </body>
+</html>

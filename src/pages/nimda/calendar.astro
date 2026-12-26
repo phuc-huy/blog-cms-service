@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import CalendarClient from "@/components/admin/CalendarClient"
+---
+
+<AdminLayout title="Lịch đăng bài">
+    <CalendarClient client:only="react" />
+</AdminLayout>

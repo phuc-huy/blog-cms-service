@@ -1,0 +1,101 @@
+---
+import { getSessionUser } from "@/lib/auth"
+
+interface Props {
+    title?: string
+    activePath?: string
+}
+
+const { title = "Hub Admin", activePath = Astro.url.pathname } = Astro.props
+const currentUser = getSessionUser(Astro.request)
+
+const navLinks = [
+    { name: "Tổng quan", href: "/nimda", exact: true },
+    { name: "Lịch đăng bài", href: "/nimda/calendar" },
+    { name: "Bài viết", href: "/nimda/post" },
+    ...(currentUser?.role !== "author" ? [{ name: "Dự án", href: "/nimda/domain" }] : []),
+    { name: "Danh mục", href: "/nimda/category" },
+    { name: "Assets", href: "/nimda/assets" },
+    { name: "Cộng đồng", href: "/nimda/community" },
+    ...(currentUser?.role !== "author"
+        ? [
+              { name: "Redirects", href: "/nimda/redirects" },
+              { name: "Nhật ký", href: "/nimda/logs" }
+          ]
+        : []),
+    ...(currentUser?.role === "admin" ? [{ name: "Tài khoản", href: "/nimda/users" }] : []),
+    { name: "Hướng dẫn", href: "/nimda/guide" }
+]
+
+const isActive = (href: string, exact?: boolean) =>
+    exact ? activePath === href : activePath.startsWith(href)
+---
+
+<!doctype html>
+<html lang="vi">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="robots" content="noindex, nofollow" />
+        <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+        <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+        <link rel="manifest" href="/manifest.json" />
+        <title>{title} | Content Hub Admin</title>
+    </head>
+    <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+        <header class="sticky top-0 z-40 w-full border-b bg-white/95 backdrop-blur">
+            <div class="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center gap-6">
+                    <a href="/nimda" class="text-xl font-bold tracking-tight text-slate-900">
+                        Hub Admin
+                    </a>
+                    <nav class="hidden md:flex items-center gap-1">
+                        {
+                            navLinks.map((link) => (
+                                <a
+                                    href={link.href}
+                                    class={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                                        isActive(link.href, link.exact)
+                                            ? "bg-slate-900 text-white"
+                                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                                    }`}
+                                >
+                                    {link.name}
+                                </a>
+                            ))
+                        }
+                    </nav>
+                </div>
+                <div class="flex items-center gap-2">
+                    <a
+                        href="/api/mcp"
+                        target="_blank"
+                        class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                        MCP / API
+                    </a>
+                    <button
+                        id="logout-btn"
+                        type="button"
+                        class="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50"
+                    >
+                        Đăng xuất
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+            <slot />
+        </main>
+
+        <script>
+            document.getElementById("logout-btn")?.addEventListener("click", async () => {
+                await fetch("/api/auth/logout", { method: "POST" })
+                window.location.href = "/nimda/login"
+            })
+        </script>
+    </body>
+</html>

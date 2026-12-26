@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import AuditLogsClient from "@/components/admin/AuditLogsClient"
+---
+
+<AdminLayout title="Nhật ký hoạt động (Audit Log)">
+    <AuditLogsClient client:only="react" />
+</AdminLayout>

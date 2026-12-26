@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import PostsManagerClient from "@/components/admin/PostsManagerClient"
+---
+
+<AdminLayout title="Quản lý Bài viết">
+    <PostsManagerClient client:only="react" />
+</AdminLayout>

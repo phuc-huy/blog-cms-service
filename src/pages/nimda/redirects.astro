@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import RedirectsManagerClient from "@/components/admin/RedirectsManagerClient"
+---
+
+<AdminLayout title="Quản lý Redirects 301/302">
+    <RedirectsManagerClient client:only="react" />
+</AdminLayout>

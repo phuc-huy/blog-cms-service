@@ -1,0 +1,26 @@
+---
+import BlogListView from "@/components/embed/BlogListView.astro"
+import { getDomainContext } from "@/lib/domain-context"
+import { isRequestAuthenticated } from "@/lib/auth"
+
+const key = Astro.params.key || ""
+const ctx = await getDomainContext(Astro.request, Astro.url, key, `/site/${key}`)
+if (!ctx.project) {
+    return new Response("Project not found", { status: 404 })
+}
+
+const previewParam = Astro.url.searchParams.get("preview")
+const isPreview = Boolean(previewParam) && isRequestAuthenticated(Astro.request)
+if (previewParam) {
+    Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow")
+}
+---
+
+<BlogListView
+    project={ctx.project}
+    basePath={ctx.basePath}
+    externalOrigin={ctx.externalOrigin}
+    url={Astro.url}
+    allowIndex={previewParam ? false : ctx.allowIndex}
+    isPreview={isPreview}
+/>

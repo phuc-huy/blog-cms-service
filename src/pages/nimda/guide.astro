@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import GuideClient from "@/components/admin/GuideClient"
+---
+
+<AdminLayout title="Hướng dẫn tích hợp">
+    <GuideClient client:only="react" />
+</AdminLayout>

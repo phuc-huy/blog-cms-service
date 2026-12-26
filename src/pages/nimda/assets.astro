@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import AssetsManagerClient from "@/components/admin/AssetsManagerClient"
+---
+
+<AdminLayout title="Thư viện Assets">
+    <AssetsManagerClient client:only="react" />
+</AdminLayout>

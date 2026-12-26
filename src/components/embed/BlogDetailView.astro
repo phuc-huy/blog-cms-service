@@ -1,0 +1,695 @@
+---
+import type { PostDetailDTO, ProjectDTO } from "@/db/queries"
+import { listApprovedComments, queryPosts } from "@/db/queries"
+import { POST_TYPE_META, SITE_CONFIG, formatViews } from "@/lib/config"
+import {
+    buildArticleJsonLd,
+    buildBreadcrumbJsonLd,
+    buildFaqJsonLd,
+    extractHeadingsAndInjectIds,
+    getAbsoluteUrl
+} from "@/lib/seo-geo"
+import PluginHeadScripts from "./PluginHeadScripts.astro"
+import PluginBodyScripts from "./PluginBodyScripts.astro"
+
+interface Props {
+    project: ProjectDTO
+    post: PostDetailDTO
+    basePath: string
+    externalOrigin: string
+    allowIndex?: boolean
+    isPreview?: boolean
+}
+
+const { project, post, basePath, externalOrigin, allowIndex = true, isPreview = false } = Astro.props
+const cleanBase = basePath === "/" ? "" : basePath.replace(/\/+$/, "")
+const joinPath = (seg: string) => `${cleanBase}/${seg.replace(/^\/+/, "")}`
+const homeHref = cleanBase || "/"
+
+const tc = project.themeConfig || {}
+const primaryColor = project.color || "#2563eb"
+const siteTitle = tc.siteTitle || `${project.name} Blog`
+const navMenu = Array.isArray(tc.navMenu) ? tc.navMenu : []
+const footerLinks = Array.isArray(tc.footerLinks) ? tc.footerLinks : []
+const footerText = tc.footerText || `© ${new Date().getFullYear()} ${project.name}`
+const headerBg = tc.headerBg || "#ffffff"
+const headerText = tc.headerText || "#0f172a"
+const logoAbs = project.logoUrl ? getAbsoluteUrl(project.logoUrl) : ""
+const faviconAbs = tc.faviconUrl ? getAbsoluteUrl(tc.faviconUrl) : logoAbs
+
+const normalizedHtml = (post.contentHtml || "").replace(
+    /(src|href)=["'](\/uploads\/[^"']+)["']/gi,
+    (_m, attr: string, p: string) => `${attr}="${SITE_CONFIG.url}${p}"`
+)
+
+const { htmlWithIds, headings } = extractHeadingsAndInjectIds(normalizedHtml)
+
+const [relatedRes, approvedComments] = await Promise.all([
+    queryPosts({
+        projectId: project.id,
+        status: "published",
+        limit: 4
+    }),
+    listApprovedComments(post.id)
+])
+const relatedPosts = relatedRes.data.filter((p) => p.id !== post.id).slice(0, 3)
+
+const typeMeta = POST_TYPE_META[post.type || "blog"] || POST_TYPE_META.blog
+const publishedDate = post.publishedAt || post.createdAt
+const canonicalUrl = post.seo?.canonical_url || `${externalOrigin}${joinPath(post.slug)}`
+const seoTitle = post.seo?.meta_title || post.title
+const seoDesc = post.seo?.meta_description || post.description
+const seoKeywords =
+    post.seo?.keywords && post.seo.keywords.length > 0
+        ? post.seo.keywords
+        : post.tags.length > 0
+          ? post.tags
+          : SITE_CONFIG.keywords
+const ogImage = post.thumbnailUrl ? getAbsoluteUrl(post.thumbnailUrl) : undefined
+
+const articleSchema = {
+    ...buildArticleJsonLd(post),
+    mainEntityOfPage: { "@type": "WebPage", "@id": canonicalUrl }
+}
+const breadcrumbSchema = buildBreadcrumbJsonLd([
+    { name: project.name, url: project.link || externalOrigin },
+    { name: siteTitle, url: `${externalOrigin}${homeHref}` },
+    { name: post.title, url: canonicalUrl }
+])
+const faqSchema = buildFaqJsonLd(post.faqs)
+const viewApiUrl = `${SITE_CONFIG.url}/api/posts/${encodeURIComponent(post.slug)}/view`
+const likeApiUrl = `${SITE_CONFIG.url}/api/posts/${encodeURIComponent(post.slug)}/like`
+const commentApiUrl = `${SITE_CONFIG.url}/api/posts/${encodeURIComponent(post.slug)}/comments`
+const subscribeApiUrl = `${SITE_CONFIG.url}/api/subscribe`
+const markdownUrl = `${SITE_CONFIG.url}/api/posts/${encodeURIComponent(post.slug)}/markdown`
+
+if (isPreview) {
+    Astro.response.headers.set("Cache-Control", "private, no-store")
+} else {
+    Astro.response.headers.set(
+        "Cache-Control",
+        "public, max-age=30, s-maxage=180, stale-while-revalidate=600"
+    )
+}
+---
+
+<!doctype html>
+<html lang="vi">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>{seoTitle} | {siteTitle}</title>
+        <meta name="description" content={seoDesc} />
+        {seoKeywords.length > 0 && <meta name="keywords" content={seoKeywords.join(", ")} />}
+        <meta
+            name="robots"
+            content={allowIndex ? "index, follow, max-image-preview:large, max-snippet:-1" : "noindex, nofollow"}
+        />
+        <link rel="canonical" href={canonicalUrl} />
+        <link rel="alternate" type="text/markdown" title={`${seoTitle} (Markdown)`} href={markdownUrl} />
+        {
+            tc.icons ? (
+                <>
+                    <link rel="icon" type="image/x-icon" href={getAbsoluteUrl(tc.icons.ico)} />
+                    <link rel="icon" type="image/png" sizes="16x16" href={getAbsoluteUrl(tc.icons.png16)} />
+                    <link rel="icon" type="image/png" sizes="32x32" href={getAbsoluteUrl(tc.icons.png32)} />
+                    <link rel="apple-touch-icon" sizes="180x180" href={getAbsoluteUrl(tc.icons.appleTouch)} />
+                </>
+            ) : (
+                faviconAbs && <link rel="icon" href={faviconAbs} />
+            )
+        }
+        <link rel="manifest" href={joinPath("manifest.webmanifest")} />
+
+        <meta property="og:type" content="article" />
+        <meta property="og:title" content={seoTitle} />
+        <meta property="og:description" content={seoDesc} />
+        <meta property="og:url" content={canonicalUrl} />
+        {ogImage && <meta property="og:image" content={ogImage} />}
+        {publishedDate && <meta property="article:published_time" content={new Date(publishedDate).toISOString()} />}
+        {post.updatedAt && <meta property="article:modified_time" content={new Date(post.updatedAt).toISOString()} />}
+
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={seoTitle} />
+        <meta name="twitter:description" content={seoDesc} />
+        {ogImage && <meta name="twitter:image" content={ogImage} />}
+
+        <script type="application/ld+json" set:html={JSON.stringify(articleSchema)} />
+        <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
+        {faqSchema && <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />}
+        <style set:html={`:root { --brand: ${primaryColor}; }\n${tc.customCss || ""}`} />
+        <PluginHeadScripts plugins={tc.plugins} />
+    </head>
+    <body class="min-h-screen bg-slate-50/50 text-slate-900 antialiased flex flex-col">
+        <div
+            id="reading-progress-bar"
+            class="fixed top-0 left-0 z-50 h-1 w-0 transition-[width] duration-75 pointer-events-none"
+            style={`background-color: ${primaryColor};`}
+            aria-hidden="true"
+        ></div>
+        <PluginBodyScripts plugins={tc.plugins} />
+        {
+            isPreview && (
+                <div class="bg-amber-500 px-4 py-2 text-center text-xs font-semibold text-white">
+                    Chế độ Xem trước Bài viết (Preview — {post.status === "draft" ? "Bản nháp" : "Đã xuất bản"}) • Không index SEO &amp; không nằm trong Sitemap.
+                </div>
+            )
+        }
+        <header
+            class="sticky top-0 z-40 border-b backdrop-blur"
+            style={`background-color: ${headerBg}; color: ${headerText};`}
+        >
+            <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center gap-6">
+                    <a href={homeHref} class="flex items-center gap-2.5 text-base font-bold">
+                        {
+                            logoAbs && (
+                                <img src={logoAbs} alt={project.name} class="h-8 w-8 rounded-lg border object-cover" />
+                            )
+                        }
+                        <span>{siteTitle}</span>
+                    </a>
+                    {
+                        navMenu.length > 0 && (
+                            <nav class="hidden md:flex items-center gap-4 text-sm font-medium">
+                                {navMenu.map((item) => (
+                                    <a
+                                        href={item.href}
+                                        target={item.isExternal ? "_blank" : undefined}
+                                        rel={item.isExternal ? "noopener noreferrer" : undefined}
+                                        class="opacity-80 hover:opacity-100"
+                                    >
+                                        {item.label}
+                                    </a>
+                                ))}
+                            </nav>
+                        )
+                    }
+                </div>
+                {
+                    project.link && (
+                        <a
+                            href={project.link}
+                            class="rounded-lg border border-slate-200/60 px-3 py-1.5 text-sm font-medium hover:opacity-80"
+                        >
+                            Trang chủ ↗
+                        </a>
+                    )
+                }
+            </div>
+        </header>
+
+        <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+            <div class="mb-4 text-sm text-slate-500">
+                <a href={homeHref} class="hover:text-slate-900">← Quay lại {siteTitle}</a>
+            </div>
+
+            <div class="grid grid-cols-1 gap-10 lg:grid-cols-12">
+                <article class="lg:col-span-8">
+                    <header class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class={`rounded-full border px-3 py-0.5 text-xs font-semibold ${typeMeta.badgeClass}`}>
+                                {typeMeta.label}
+                            </span>
+                            {
+                                post.category && (
+                                    <a
+                                        href={`${homeHref}?category=${post.category.slug}`}
+                                        class="rounded-full bg-slate-100 px-3 py-0.5 text-xs font-medium text-slate-600"
+                                    >
+                                        {post.category.name}
+                                    </a>
+                                )
+                            }
+                        </div>
+
+                        <h1 class="mt-4 text-3xl font-extrabold leading-tight text-slate-900 sm:text-4xl">
+                            {post.title}
+                        </h1>
+                        <p class="mt-3 text-lg leading-relaxed text-slate-600">{post.description}</p>
+
+                        <div class="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4 text-sm text-slate-500">
+                            <div class="flex flex-wrap items-center gap-4">
+                                <a
+                                    href={`${homeHref}?author=${encodeURIComponent(post.author.name)}`}
+                                    class="inline-flex items-center gap-2 font-medium text-slate-700 hover:text-blue-600"
+                                >
+                                    {post.author.avatarUrl ? (
+                                        <img
+                                            src={getAbsoluteUrl(post.author.avatarUrl)}
+                                            alt={post.author.name}
+                                            class="h-6 w-6 rounded-full object-cover border"
+                                        />
+                                    ) : (
+                                        <span class="flex h-6 w-6 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-700">
+                                            {post.author.name.slice(0, 1).toUpperCase()}
+                                        </span>
+                                    )}
+                                    <span>{post.author.name}</span>
+                                </a>
+                                {
+                                    publishedDate && (
+                                        <time datetime={new Date(publishedDate).toISOString()}>
+                                            {new Date(publishedDate).toLocaleDateString("vi-VN")}
+                                        </time>
+                                    )
+                                }
+                                <span>{post.readingTime || 1} phút đọc</span>
+                            </div>
+                            <span id="view-counter" class="font-medium text-slate-700">
+                                👁 <span id="view-count-value">{formatViews(post.views)}</span> lượt xem
+                            </span>
+                        </div>
+
+                        {
+                            ogImage && (
+                                <div class="mt-6 overflow-hidden rounded-xl border border-slate-100 bg-slate-100">
+                                    <img
+                                        src={ogImage}
+                                        alt={post.title}
+                                        fetchpriority="high"
+                                        decoding="async"
+                                        class="max-h-[460px] w-full object-cover"
+                                    />
+                                </div>
+                            )
+                        }
+
+                        {
+                            post.tldr && (
+                                <div class="mt-6 rounded-xl border border-blue-200 bg-blue-50/70 p-5">
+                                    <div class="text-sm font-bold text-blue-900">Tóm tắt nhanh (TL;DR)</div>
+                                    <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-blue-950">
+                                        {post.tldr}
+                                    </p>
+                                </div>
+                            )
+                        }
+                    </header>
+
+                    <div class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                        <div
+                            class="prose prose-slate prose-lg max-w-none prose-headings:scroll-mt-24 prose-headings:font-bold prose-a:text-blue-600 prose-img:rounded-xl"
+                            set:html={htmlWithIds}
+                        />
+
+                        <!-- Helpful Reaction + Share Bar -->
+                        <div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-6">
+                            <div class="flex items-center gap-3">
+                                <button
+                                    id="helpful-like-btn"
+                                    type="button"
+                                    class="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                                >
+                                    <span aria-hidden="true">👍</span>
+                                    <span>Hữu ích</span>
+                                    <span
+                                        id="like-count-value"
+                                        class="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-slate-600 shadow-sm"
+                                    >
+                                        {post.likes}
+                                    </span>
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-xs font-semibold text-slate-500 mr-1">Chia sẻ:</span>
+                                <a
+                                    href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonicalUrl)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors"
+                                >
+                                    Facebook
+                                </a>
+                                <a
+                                    href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(canonicalUrl)}&text=${encodeURIComponent(post.title)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                                >
+                                    X / Twitter
+                                </a>
+                                <a
+                                    href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(canonicalUrl)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors"
+                                >
+                                    LinkedIn
+                                </a>
+                                <a
+                                    href={`https://t.me/share/url?url=${encodeURIComponent(canonicalUrl)}&text=${encodeURIComponent(post.title)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition-colors"
+                                >
+                                    Telegram
+                                </a>
+                                <button
+                                    id="copy-share-link"
+                                    type="button"
+                                    data-url={canonicalUrl}
+                                    class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                                >
+                                    Copy link
+                                </button>
+                                <button
+                                    id="native-share-btn"
+                                    type="button"
+                                    data-url={canonicalUrl}
+                                    data-title={post.title}
+                                    data-text={post.description}
+                                    class="hidden rounded-lg px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
+                                    style={`background-color: ${primaryColor}`}
+                                >
+                                    Chia sẻ...
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Author Profile Card -->
+                        <div class="mt-6 flex items-start gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4">
+                            {post.author.avatarUrl ? (
+                                <img
+                                    src={getAbsoluteUrl(post.author.avatarUrl)}
+                                    alt={post.author.name}
+                                    class="h-12 w-12 rounded-full border object-cover shrink-0"
+                                />
+                            ) : (
+                                <div
+                                    class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-bold text-white"
+                                    style={`background-color: ${primaryColor}`}
+                                >
+                                    {post.author.name.slice(0, 2).toUpperCase()}
+                                </div>
+                            )}
+                            <div class="min-w-0 flex-1">
+                                <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                                    Tác giả
+                                </div>
+                                <a
+                                    href={`${homeHref}?author=${encodeURIComponent(post.author.name)}`}
+                                    class="text-base font-bold text-slate-900 hover:text-blue-600"
+                                >
+                                    {post.author.name}
+                                </a>
+                                {post.author.bio && (
+                                    <p class="mt-1 text-sm text-slate-600">{post.author.bio}</p>
+                                )}
+                                <a
+                                    href={`${homeHref}?author=${encodeURIComponent(post.author.name)}`}
+                                    class="mt-2 inline-block text-xs font-medium text-blue-600 hover:underline"
+                                >
+                                    Xem tất cả bài viết của {post.author.name} →
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+
+                    {
+                        post.faqs.length > 0 && (
+                            <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                                <h2 class="text-xl font-bold text-slate-900">Câu hỏi thường gặp (FAQ)</h2>
+                                <div class="mt-4 divide-y divide-slate-100">
+                                    {post.faqs.map((faq) => (
+                                        <div class="py-4 first:pt-0 last:pb-0">
+                                            <h3 class="text-base font-semibold text-slate-900">{faq.question}</h3>
+                                            <p class="mt-1.5 text-sm leading-relaxed text-slate-600">{faq.answer}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+                        )
+                    }
+
+                    {/* Newsletter Box */}
+                    <section class="mt-6 rounded-2xl border border-blue-200 bg-blue-50/60 p-6 sm:p-8">
+                        <h2 class="text-lg font-bold text-slate-900">Đăng ký nhận bài viết mới từ {project.name}</h2>
+                        <p class="mt-1 text-sm text-slate-600">Nhận thông báo khi có hướng dẫn và bài viết mới.</p>
+                        <form id="newsletter-form" class="mt-4 flex flex-col gap-2 sm:flex-row">
+                            <input
+                                type="email"
+                                name="email"
+                                required
+                                placeholder="Email của bạn..."
+                                class="h-10 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none"
+                            />
+                            <button
+                                type="submit"
+                                class="h-10 rounded-lg px-5 text-sm font-semibold text-white"
+                                style={`background-color: ${primaryColor}`}
+                            >
+                                Đăng ký
+                            </button>
+                        </form>
+                        <p id="newsletter-msg" class="mt-2 hidden text-xs font-medium text-emerald-700"></p>
+                    </section>
+
+                    {/* Comments Section */}
+                    <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 space-y-6">
+                        <h2 class="text-xl font-bold text-slate-900">
+                            Bình luận ({approvedComments.length})
+                        </h2>
+                        <form id="comment-form" class="space-y-3">
+                            <div class="grid gap-3 sm:grid-cols-2">
+                                <input
+                                    name="authorName"
+                                    required
+                                    placeholder="Tên của bạn *"
+                                    class="h-10 rounded-lg border border-slate-200 px-3 text-sm"
+                                />
+                                <input
+                                    name="authorEmail"
+                                    type="email"
+                                    placeholder="Email (tùy chọn)"
+                                    class="h-10 rounded-lg border border-slate-200 px-3 text-sm"
+                                />
+                            </div>
+                            <textarea
+                                name="content"
+                                rows={3}
+                                required
+                                placeholder="Viết bình luận của bạn..."
+                                class="w-full rounded-lg border border-slate-200 p-3 text-sm"
+                            />
+                            <button
+                                type="submit"
+                                class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+                            >
+                                Gửi bình luận
+                            </button>
+                            <p id="comment-msg" class="hidden text-xs font-medium text-emerald-700"></p>
+                        </form>
+
+                        {
+                            approvedComments.length > 0 && (
+                                <div class="divide-y divide-slate-100 border-t pt-4">
+                                    {approvedComments.map((c) => (
+                                        <div class="py-3 first:pt-0">
+                                            <div class="flex items-center justify-between text-xs text-slate-500">
+                                                <strong class="text-sm text-slate-900">{c.authorName}</strong>
+                                                <time>{new Date(c.createdAt).toLocaleDateString("vi-VN")}</time>
+                                            </div>
+                                            <p class="mt-1 text-sm text-slate-700 whitespace-pre-line">{c.content}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            )
+                        }
+                    </section>
+                </article>
+
+                <aside class="space-y-6 lg:col-span-4">
+                    {
+                        headings.length > 0 && (
+                            <div class="sticky top-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                                <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Mục lục</h2>
+                                <nav class="mt-3 space-y-1.5">
+                                    {headings.map((h) => (
+                                        <a
+                                            href={`#${h.id}`}
+                                            class={`block text-sm text-slate-600 hover:text-blue-600 ${
+                                                h.level === 2 ? "pl-3" : h.level === 3 ? "pl-6 text-xs" : "font-medium"
+                                            }`}
+                                        >
+                                            {h.text}
+                                        </a>
+                                    ))}
+                                </nav>
+                            </div>
+                        )
+                    }
+                </aside>
+            </div>
+
+            {
+                relatedPosts.length > 0 && (
+                    <section class="mt-12">
+                        <h2 class="text-2xl font-bold text-slate-900">Bài viết liên quan</h2>
+                        <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                            {relatedPosts.map((rp) => (
+                                <a
+                                    href={joinPath(rp.slug)}
+                                    class="rounded-xl border border-slate-200 bg-white p-5 hover:shadow-md transition-shadow"
+                                >
+                                    <h3 class="font-bold text-slate-900 line-clamp-2">{rp.title}</h3>
+                                    <p class="mt-2 text-sm text-slate-600 line-clamp-2">{rp.description}</p>
+                                </a>
+                            ))}
+                        </div>
+                    </section>
+                )
+            }
+        </main>
+
+        <footer class="mt-auto border-t bg-white py-8 text-sm text-slate-500">
+            <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6 lg:px-8">
+                <span>{footerText}</span>
+                <div class="flex flex-wrap items-center gap-4 text-xs">
+                    {
+                        footerLinks.map((fl) => (
+                            <a href={fl.href} class="hover:text-slate-900">
+                                {fl.label}
+                            </a>
+                        ))
+                    }
+                </div>
+            </div>
+        </footer>
+
+        <script define:vars={{ slug: post.slug, viewApiUrl, likeApiUrl, commentApiUrl, subscribeApiUrl, projectKey: project.key }}>
+            ;(function () {
+                const progressBar = document.getElementById("reading-progress-bar")
+                if (progressBar) {
+                    const updateProgress = () => {
+                        const doc = document.documentElement
+                        const scrollTop = doc.scrollTop || document.body.scrollTop
+                        const scrollHeight = doc.scrollHeight - doc.clientHeight
+                        const pct = scrollHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / scrollHeight) * 100)) : 0
+                        progressBar.style.width = pct.toFixed(1) + "%"
+                    }
+                    window.addEventListener("scroll", updateProgress, { passive: true })
+                    updateProgress()
+                }
+
+                const likeBtn = document.getElementById("helpful-like-btn")
+                const likeCountEl = document.getElementById("like-count-value")
+                const likedKey = "liked:" + slug
+                if (likeBtn && localStorage.getItem(likedKey)) {
+                    likeBtn.classList.add("border-blue-400", "bg-blue-50", "text-blue-700")
+                }
+                likeBtn?.addEventListener("click", async () => {
+                    if (localStorage.getItem(likedKey)) return
+                    likeBtn.setAttribute("disabled", "true")
+                    try {
+                        const res = await fetch(likeApiUrl, { method: "POST" })
+                        const data = await res.json().catch(() => null)
+                        if (data && typeof data.likes === "number" && likeCountEl) {
+                            likeCountEl.textContent = String(data.likes)
+                        }
+                        localStorage.setItem(likedKey, "1")
+                        likeBtn.classList.add("border-blue-400", "bg-blue-50", "text-blue-700")
+                    } catch {
+                        likeBtn.removeAttribute("disabled")
+                    }
+                })
+                const key = "viewed:" + slug
+                if (!sessionStorage.getItem(key)) {
+                    let sent = false
+                    const sendView = () => {
+                        if (sent) return
+                        sent = true
+                        sessionStorage.setItem(key, "1")
+                        fetch(viewApiUrl, { method: "POST", keepalive: true })
+                            .then((r) => (r.ok ? r.json() : null))
+                            .then((data) => {
+                                if (data && typeof data.views === "number") {
+                                    const el = document.getElementById("view-count-value")
+                                    if (el) {
+                                        const v = data.views
+                                        el.textContent =
+                                            v >= 1000000
+                                                ? (v / 1000000).toFixed(1).replace(/\.0$/, "") + "M"
+                                                : v >= 1000
+                                                  ? (v / 1000).toFixed(1).replace(/\.0$/, "") + "K"
+                                                  : String(v)
+                                    }
+                                }
+                            })
+                            .catch(() => {})
+                    }
+                    const timer = setTimeout(sendView, 2000)
+                    window.addEventListener("pagehide", () => {
+                        clearTimeout(timer)
+                        sendView()
+                    }, { once: true })
+                }
+
+                const nlForm = document.getElementById("newsletter-form")
+                const nlMsg = document.getElementById("newsletter-msg")
+                nlForm?.addEventListener("submit", async (e) => {
+                    e.preventDefault()
+                    const fd = new FormData(nlForm)
+                    const res = await fetch(subscribeApiUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ project_key: projectKey, email: fd.get("email") })
+                    })
+                    const j = await res.json().catch(() => ({}))
+                    if (nlMsg) {
+                        nlMsg.textContent = j.message || "Đã đăng ký!"
+                        nlMsg.classList.remove("hidden")
+                    }
+                    if (res.ok) nlForm.reset()
+                })
+
+                const cmForm = document.getElementById("comment-form")
+                const cmMsg = document.getElementById("comment-msg")
+                cmForm?.addEventListener("submit", async (e) => {
+                    e.preventDefault()
+                    const fd = new FormData(cmForm)
+                    const res = await fetch(commentApiUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            authorName: fd.get("authorName"),
+                            authorEmail: fd.get("authorEmail"),
+                            content: fd.get("content")
+                        })
+                    })
+                    const j = await res.json().catch(() => ({}))
+                    if (cmMsg) {
+                        cmMsg.textContent = j.message || "Bình luận đã được gửi!"
+                        cmMsg.classList.remove("hidden")
+                    }
+                    if (res.ok) cmForm.reset()
+                })
+
+                const copyBtn = document.getElementById("copy-share-link")
+                copyBtn?.addEventListener("click", () => {
+                    const u = copyBtn.getAttribute("data-url") || window.location.href
+                    navigator.clipboard?.writeText(u)
+                    const old = copyBtn.textContent
+                    copyBtn.textContent = "Đã chép!"
+                    setTimeout(() => {
+                        copyBtn.textContent = old || "Copy link"
+                    }, 1500)
+                })
+
+                const nativeBtn = document.getElementById("native-share-btn")
+                if (nativeBtn && typeof navigator.share === "function") {
+                    nativeBtn.classList.remove("hidden")
+                    nativeBtn.addEventListener("click", () => {
+                        navigator
+                            .share({
+                                title: nativeBtn.getAttribute("data-title") || document.title,
+                                text: nativeBtn.getAttribute("data-text") || "",
+                                url: nativeBtn.getAttribute("data-url") || window.location.href
+                            })
+                            .catch(() => {})
+                    })
+                }
+            })()
+        </script>
+    </body>
+</html>

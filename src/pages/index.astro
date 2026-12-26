@@ -1,0 +1,17 @@
+---
+import BlogListView from "@/components/embed/BlogListView.astro"
+import { getDomainContext } from "@/lib/domain-context"
+
+const ctx = await getDomainContext(Astro.request, Astro.url, undefined, "/")
+if (!ctx.project || ctx.project.basePath !== "/") {
+    return Astro.redirect("/nimda")
+}
+---
+
+<BlogListView
+    project={ctx.project}
+    basePath="/"
+    externalOrigin={ctx.externalOrigin}
+    url={Astro.url}
+    allowIndex={ctx.allowIndex}
+/>

@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import PostEditorClient from "@/components/admin/PostEditorClient"
+---
+
+<AdminLayout title="Tạo Bài viết mới">
+    <PostEditorClient client:only="react" mode="create" />
+</AdminLayout>

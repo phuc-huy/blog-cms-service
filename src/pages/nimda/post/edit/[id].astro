@@ -1,0 +1,10 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import PostEditorClient from "@/components/admin/PostEditorClient"
+
+const id = Astro.params.id || ""
+---
+
+<AdminLayout title="Chỉnh sửa Bài viết">
+    <PostEditorClient client:only="react" mode="edit" postId={id} />
+</AdminLayout>

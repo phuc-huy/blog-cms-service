@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import ProjectsManagerClient from "@/components/admin/ProjectsManagerClient"
+---
+
+<AdminLayout title="Quản lý Dự án">
+    <ProjectsManagerClient client:only="react" />
+</AdminLayout>

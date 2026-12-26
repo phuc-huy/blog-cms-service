@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import UsersManagerClient from "@/components/admin/UsersManagerClient"
+---
+
+<AdminLayout title="Quản lý Tài khoản">
+    <UsersManagerClient client:only="react" />
+</AdminLayout>

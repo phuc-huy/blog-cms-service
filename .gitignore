@@ -14,6 +14,14 @@
 # testing
 /coverage
 
+# astro & build output
+/.astro/
+/dist/
+tsconfig.tsbuildinfo
+
+# local sqlite data
+/data/
+
 # next.js
 /.next/
 /out/

@@ -1,0 +1,13 @@
+---
+description: Project context and conventions for Blog CMS Hub (Astro SSR + Hono + SQLite/Drizzle + MCP)
+globs: "**/*"
+alwaysApply: true
+---
+
+Read the project documentation in `ai-docs/` before making changes:
+- `ai-docs/README.md`
+- `ai-docs/ARCHITECTURE.md`
+- `ai-docs/API_AND_MCP.md`
+- `ai-docs/CONVENTIONS.md`
+
+Always verify changes with `npm run typecheck && npm run build`.

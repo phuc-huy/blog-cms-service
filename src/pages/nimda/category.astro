@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import CategoriesManagerClient from "@/components/admin/CategoriesManagerClient"
+---
+
+<AdminLayout title="Quản lý Danh mục">
+    <CategoriesManagerClient client:only="react" />
+</AdminLayout>

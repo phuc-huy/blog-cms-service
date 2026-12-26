@@ -1,0 +1,58 @@
+---
+import BlogDetailView from "@/components/embed/BlogDetailView.astro"
+import { findCustomRedirect, getPostBySlugOrId, getRedirectTargetSlug } from "@/db/queries"
+import { recordCustomRedirectHit } from "@/db/mutations"
+import { getDomainContext } from "@/lib/domain-context"
+import { isRequestAuthenticated, verifyPreviewToken } from "@/lib/auth"
+
+const ctx = await getDomainContext(Astro.request, Astro.url, undefined, "/blog")
+if (!ctx.project) {
+    return new Response("Project not resolved.", { status: 404 })
+}
+
+const slug = Astro.params.slug || ""
+const previewToken = Astro.url.searchParams.get("preview")
+let post = await getPostBySlugOrId(slug, false)
+let isPreview = Boolean(previewToken)
+
+if (!post && previewToken) {
+    const draft = await getPostBySlugOrId(slug, true)
+    const allowed =
+        draft &&
+        !draft.deletedAt &&
+        (verifyPreviewToken(previewToken, draft.id) || isRequestAuthenticated(Astro.request))
+    if (allowed) {
+        post = draft
+        isPreview = true
+    }
+}
+
+if (previewToken) {
+    Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow")
+}
+
+if (!post || !post.projects.some((p) => p.id === ctx.project!.id)) {
+    const customRedir =
+        (await findCustomRedirect(ctx.project.id, Astro.url.pathname)) ||
+        (await findCustomRedirect(ctx.project.id, slug))
+    if (customRedir) {
+        recordCustomRedirectHit(customRedir.id).catch(() => {})
+        return Astro.redirect(customRedir.toUrl, customRedir.statusCode === 302 ? 302 : 301)
+    }
+    const newSlug = await getRedirectTargetSlug(slug)
+    if (newSlug) {
+        const cleanBase = ctx.basePath === "/" ? "" : ctx.basePath.replace(/\/+$/, "")
+        return Astro.redirect(`${cleanBase}/${newSlug}`, 301)
+    }
+    return new Response("Post not found in this project.", { status: 404 })
+}
+---
+
+<BlogDetailView
+    project={ctx.project}
+    post={post}
+    basePath={ctx.basePath}
+    externalOrigin={ctx.externalOrigin}
+    allowIndex={isPreview ? false : ctx.allowIndex}
+    isPreview={isPreview}
+/>

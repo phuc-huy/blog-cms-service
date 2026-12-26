@@ -1,0 +1,8 @@
+---
+import AdminLayout from "@/layouts/AdminLayout.astro"
+import CommunityManagerClient from "@/components/admin/CommunityManagerClient"
+---
+
+<AdminLayout title="Bình luận & Newsletter">
+    <CommunityManagerClient client:only="react" />
+</AdminLayout>

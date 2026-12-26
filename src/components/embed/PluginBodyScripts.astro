@@ -1,0 +1,26 @@
+---
+import type { ProjectPluginsConfig } from "@/db/queries"
+
+interface Props {
+    plugins?: ProjectPluginsConfig
+}
+
+const { plugins = {} } = Astro.props
+const gtmId = (plugins.gtmId || "").trim()
+const customBodyHtml = (plugins.customBodyHtml || "").trim()
+---
+
+{
+    gtmId && (
+        <noscript>
+            <iframe
+                src={`https://www.googletagmanager.com/ns.html?id=${encodeURIComponent(gtmId)}`}
+                height="0"
+                width="0"
+                style="display:none;visibility:hidden"
+            />
+        </noscript>
+    )
+}
+
+{customBodyHtml && <Fragment set:html={customBodyHtml} />}

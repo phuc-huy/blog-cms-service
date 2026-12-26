@@ -1,0 +1,551 @@
+---
+import type { ProjectDTO } from "@/db/queries"
+import { listCategories, listProjectAuthors, queryPosts } from "@/db/queries"
+import { POST_TYPES, POST_TYPE_META, SITE_CONFIG, formatViews } from "@/lib/config"
+import { buildCollectionJsonLd, getAbsoluteUrl } from "@/lib/seo-geo"
+import PluginHeadScripts from "./PluginHeadScripts.astro"
+import PluginBodyScripts from "./PluginBodyScripts.astro"
+
+interface Props {
+    project: ProjectDTO
+    basePath: string
+    externalOrigin: string
+    url: URL
+    allowIndex?: boolean
+    isPreview?: boolean
+}
+
+const { project, basePath, externalOrigin, url, allowIndex = true, isPreview = false } = Astro.props
+const cleanBase = basePath === "/" ? "" : basePath.replace(/\/+$/, "")
+const joinPath = (seg: string) => `${cleanBase}/${seg.replace(/^\/+/, "")}`
+const homeHref = cleanBase || "/"
+
+const tc = project.themeConfig || {}
+const layout = tc.layout || "grid"
+const primaryColor = project.color || "#2563eb"
+const siteTitle = tc.siteTitle || `${project.name} Blog`
+const heroTitle = tc.heroTitle || siteTitle
+const heroSubtitle =
+    tc.heroSubtitle ||
+    project.description ||
+    `Tổng hợp bài viết Blog, Hướng dẫn (Guide) và Tin tức (News) mới nhất từ ${project.name}.`
+const navMenu = Array.isArray(tc.navMenu) ? tc.navMenu : []
+const footerLinks = Array.isArray(tc.footerLinks) ? tc.footerLinks : []
+const footerText = tc.footerText || `© ${new Date().getFullYear()} ${project.name}`
+const headerBg = tc.headerBg || "#ffffff"
+const headerText = tc.headerText || "#0f172a"
+const logoAbs = project.logoUrl ? getAbsoluteUrl(project.logoUrl) : ""
+const faviconAbs = tc.faviconUrl ? getAbsoluteUrl(tc.faviconUrl) : logoAbs
+
+const typeFilter = (url.searchParams.get("type") || "").trim()
+const categorySlug = (url.searchParams.get("category") || "").trim()
+const authorFilter = (url.searchParams.get("author") || "").trim()
+const dateFrom = (url.searchParams.get("date_from") || "").trim()
+const dateTo = (url.searchParams.get("date_to") || "").trim()
+const query = (url.searchParams.get("q") || "").trim()
+const sort = url.searchParams.get("sort") === "popular" ? "popular" : "latest"
+const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10))
+
+const [categories, authors, postsRes] = await Promise.all([
+    listCategories(),
+    listProjectAuthors(project.id),
+    queryPosts({
+        projectId: project.id,
+        type: typeFilter,
+        categorySlug,
+        author: authorFilter,
+        dateFrom,
+        dateTo,
+        q: query,
+        sort,
+        status: "published",
+        page,
+        limit: 12
+    })
+])
+
+const { data: posts, total, totalPages } = postsRes
+const canonicalUrl = `${externalOrigin}${homeHref}`
+const hasActiveFilters = Boolean(typeFilter || categorySlug || authorFilter || dateFrom || dateTo || query)
+const featuredPost = layout === "magazine" && page === 1 && !hasActiveFilters ? posts[0] : null
+const gridPosts = featuredPost ? posts.slice(1) : posts
+
+const buildHref = (overrides: Record<string, string>) => {
+    const qp = new URLSearchParams()
+    const merged: Record<string, string> = {
+        type: typeFilter,
+        category: categorySlug,
+        author: authorFilter,
+        date_from: dateFrom,
+        date_to: dateTo,
+        q: query,
+        sort: sort === "popular" ? "popular" : "",
+        ...overrides
+    }
+    for (const [k, v] of Object.entries(merged)) {
+        if (v) qp.set(k, v)
+    }
+    const qs = qp.toString()
+    return qs ? `${homeHref}?${qs}` : homeHref
+}
+
+const collectionSchema = buildCollectionJsonLd({
+    name: siteTitle,
+    description: heroSubtitle,
+    url: canonicalUrl
+})
+
+if (isPreview) {
+    Astro.response.headers.set("Cache-Control", "private, no-store")
+} else {
+    Astro.response.headers.set(
+        "Cache-Control",
+        "public, max-age=30, s-maxage=120, stale-while-revalidate=600"
+    )
+}
+---
+
+<!doctype html>
+<html lang="vi">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>{siteTitle}</title>
+        <meta name="description" content={heroSubtitle} />
+        <meta
+            name="robots"
+            content={allowIndex ? "index, follow, max-image-preview:large, max-snippet:-1" : "noindex, nofollow"}
+        />
+        <link rel="canonical" href={canonicalUrl} />
+        <link rel="alternate" type="application/rss+xml" title={siteTitle} href={joinPath("feed.xml")} />
+        <link rel="alternate" type="text/plain" title="LLMs GEO Index" href={joinPath("llms.txt")} />
+        {
+            tc.icons ? (
+                <>
+                    <link rel="icon" type="image/x-icon" href={getAbsoluteUrl(tc.icons.ico)} />
+                    <link rel="icon" type="image/png" sizes="16x16" href={getAbsoluteUrl(tc.icons.png16)} />
+                    <link rel="icon" type="image/png" sizes="32x32" href={getAbsoluteUrl(tc.icons.png32)} />
+                    <link rel="apple-touch-icon" sizes="180x180" href={getAbsoluteUrl(tc.icons.appleTouch)} />
+                </>
+            ) : (
+                faviconAbs && <link rel="icon" href={faviconAbs} />
+            )
+        }
+        <link rel="manifest" href={joinPath("manifest.webmanifest")} />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content={siteTitle} />
+        <meta property="og:description" content={heroSubtitle} />
+        <meta property="og:url" content={canonicalUrl} />
+        {logoAbs && <meta property="og:image" content={logoAbs} />}
+        <script type="application/ld+json" set:html={JSON.stringify(collectionSchema)} />
+        <style set:html={`:root { --brand: ${primaryColor}; }\n${tc.customCss || ""}`} />
+        <PluginHeadScripts plugins={tc.plugins} />
+    </head>
+    <body class="min-h-screen bg-slate-50/50 text-slate-900 antialiased flex flex-col">
+        <PluginBodyScripts plugins={tc.plugins} />
+        {
+            isPreview && (
+                <div class="bg-amber-500 px-4 py-2 text-center text-xs font-semibold text-white">
+                    Chế độ Xem trước Blog (Preview) — Link này được gắn noindex và không nằm trong Sitemap.
+                </div>
+            )
+        }
+        <header
+            class="sticky top-0 z-40 border-b backdrop-blur"
+            style={`background-color: ${headerBg}; color: ${headerText};`}
+        >
+            <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center gap-6">
+                    <a href={homeHref} class="flex items-center gap-2.5 text-lg font-bold">
+                        {
+                            logoAbs ? (
+                                <img src={logoAbs} alt={project.name} class="h-8 w-8 rounded-lg border object-cover" />
+                            ) : (
+                                <span
+                                    class="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold text-white"
+                                    style={`background-color: ${primaryColor}`}
+                                >
+                                    {project.name.slice(0, 2).toUpperCase()}
+                                </span>
+                            )
+                        }
+                        <span>{siteTitle}</span>
+                    </a>
+
+                    {
+                        navMenu.length > 0 && (
+                            <nav class="hidden md:flex items-center gap-4 text-sm font-medium">
+                                {navMenu.map((item) => (
+                                    <a
+                                        href={item.href}
+                                        target={item.isExternal ? "_blank" : undefined}
+                                        rel={item.isExternal ? "noopener noreferrer" : undefined}
+                                        class="opacity-80 hover:opacity-100 transition-opacity"
+                                    >
+                                        {item.label}
+                                    </a>
+                                ))}
+                            </nav>
+                        )
+                    }
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <form action={homeHref} method="GET" class="hidden sm:block">
+                        <input
+                            type="search"
+                            name="q"
+                            value={query}
+                            placeholder="Tìm bài viết..."
+                            class="h-9 w-52 rounded-lg border border-slate-200 bg-white/90 px-3 text-sm text-slate-900 focus:outline-none"
+                        />
+                    </form>
+                    {
+                        navMenu.length === 0 && project.link && (
+                            <a
+                                href={project.link}
+                                class="rounded-lg border border-slate-200/60 px-3 py-1.5 text-sm font-medium hover:opacity-80"
+                            >
+                                Trang chủ ↗
+                            </a>
+                        )
+                    }
+                </div>
+            </div>
+        </header>
+
+        <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+            {
+                layout !== "minimal" && (
+                    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                        <h1 class="text-2xl font-extrabold text-slate-900 sm:text-3xl">{heroTitle}</h1>
+                        <p class="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
+                            {heroSubtitle}
+                        </p>
+                    </section>
+                )
+            }
+
+            {
+                layout === "minimal" && (
+                    <div class="mb-6 border-b pb-4">
+                        <h1 class="text-2xl font-extrabold text-slate-900">{heroTitle}</h1>
+                        <p class="mt-1 text-sm text-slate-600">{heroSubtitle}</p>
+                    </div>
+                )
+            }
+
+            <section class="mt-6 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1">
+                        {
+                            POST_TYPES.map((t) => {
+                                const isAll = t.value === "all"
+                                const active = isAll ? !typeFilter : typeFilter === t.value
+                                return (
+                                    <a
+                                        href={buildHref({ type: isAll ? "" : t.value, page: "" })}
+                                        class={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                                            active ? "text-white" : "text-slate-600 hover:bg-slate-100"
+                                        }`}
+                                        style={active ? `background-color: ${primaryColor}` : undefined}
+                                    >
+                                        {t.label}
+                                    </a>
+                                )
+                            })
+                        }
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <a
+                            href={buildHref({ sort: "", page: "" })}
+                            class={`rounded-lg border px-3 py-1.5 text-sm font-medium ${
+                                sort === "latest"
+                                    ? "border-slate-900 bg-slate-900 text-white"
+                                    : "border-slate-200 bg-white text-slate-600"
+                            }`}
+                        >
+                            Mới nhất
+                        </a>
+                        <a
+                            href={buildHref({ sort: "popular", page: "" })}
+                            class={`rounded-lg border px-3 py-1.5 text-sm font-medium ${
+                                sort === "popular"
+                                    ? "border-slate-900 bg-slate-900 text-white"
+                                    : "border-slate-200 bg-white text-slate-600"
+                            }`}
+                        >
+                            Xem nhiều
+                        </a>
+                    </div>
+                </div>
+
+                {
+                    (categories.length > 0 || authors.length > 0) && (
+                        <form
+                            action={homeHref}
+                            method="GET"
+                            class="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-3"
+                        >
+                            {typeFilter && <input type="hidden" name="type" value={typeFilter} />}
+                            {query && <input type="hidden" name="q" value={query} />}
+                            {sort === "popular" && <input type="hidden" name="sort" value="popular" />}
+
+                            {categories.length > 0 && (
+                                <select
+                                    name="category"
+                                    aria-label="Lọc theo Topic"
+                                    class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700"
+                                >
+                                    <option value="">Tất cả Topic</option>
+                                    {categories.map((c) => (
+                                        <option value={c.slug} selected={categorySlug === c.slug}>
+                                            {c.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+
+                            {authors.length > 0 && (
+                                <select
+                                    name="author"
+                                    aria-label="Lọc theo Tác giả"
+                                    class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700"
+                                >
+                                    <option value="">Tất cả Tác giả</option>
+                                    {authors.map((a) => (
+                                        <option value={a} selected={authorFilter.toLowerCase() === a.toLowerCase()}>
+                                            {a}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+
+                            <div class="flex items-center gap-1.5 text-xs text-slate-500">
+                                <span>Từ:</span>
+                                <input
+                                    type="date"
+                                    name="date_from"
+                                    value={dateFrom}
+                                    aria-label="Từ ngày"
+                                    class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-700"
+                                />
+                            </div>
+                            <div class="flex items-center gap-1.5 text-xs text-slate-500">
+                                <span>Đến:</span>
+                                <input
+                                    type="date"
+                                    name="date_to"
+                                    value={dateTo}
+                                    aria-label="Đến ngày"
+                                    class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-700"
+                                />
+                            </div>
+
+                            <button
+                                type="submit"
+                                class="h-9 rounded-lg px-4 text-xs font-semibold text-white"
+                                style={`background-color: ${primaryColor}`}
+                            >
+                                Lọc
+                            </button>
+
+                            {hasActiveFilters && (
+                                <a
+                                    href={homeHref}
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                                >
+                                    Xóa bộ lọc
+                                </a>
+                            )}
+                        </form>
+                    )
+                }
+            </section>
+
+            {/* Magazine Featured Hero Post */}
+            {
+                featuredPost && (
+                    <article class="mt-6 grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:grid-cols-2">
+                        <a href={joinPath(featuredPost.slug)} class="block aspect-[16/10] bg-slate-100 overflow-hidden">
+                            {featuredPost.thumbnailUrl && (
+                                <img
+                                    src={getAbsoluteUrl(featuredPost.thumbnailUrl)}
+                                    alt={featuredPost.title}
+                                    class="h-full w-full object-cover"
+                                />
+                            )}
+                        </a>
+                        <div class="flex flex-col justify-center p-6 sm:p-8">
+                            <span
+                                class="inline-block w-fit rounded-full px-3 py-0.5 text-xs font-semibold text-white"
+                                style={`background-color: ${primaryColor}`}
+                            >
+                                Nổi bật
+                            </span>
+                            <a href={joinPath(featuredPost.slug)}>
+                                <h2 class="mt-3 text-2xl font-extrabold text-slate-900 hover:underline">
+                                    {featuredPost.title}
+                                </h2>
+                            </a>
+                            <p class="mt-2 line-clamp-3 text-sm text-slate-600">{featuredPost.description}</p>
+                            <div class="mt-4 flex items-center gap-4 text-xs text-slate-500">
+                                <span>👁 {formatViews(featuredPost.views)} lượt xem</span>
+                                <span>{featuredPost.readingTime || 1} phút đọc</span>
+                            </div>
+                        </div>
+                    </article>
+                )
+            }
+
+            <div class="mt-5 text-sm text-slate-500">
+                Hiển thị <strong class="text-slate-900">{posts.length}</strong> /{" "}
+                <strong class="text-slate-900">{total}</strong> bài viết
+                {query ? ` cho "${query}"` : ""}
+            </div>
+
+            {
+                posts.length === 0 ? (
+                    <div class="mt-8 rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-500">
+                        Chưa có bài viết nào được xuất bản cho dự án này.
+                    </div>
+                ) : layout === "minimal" ? (
+                    <div class="mt-6 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                        {gridPosts.map((post) => {
+                            const typeMeta = POST_TYPE_META[post.type || "blog"] || POST_TYPE_META.blog
+                            const postHref = joinPath(post.slug)
+                            const dVal = post.publishedAt || post.createdAt
+                            return (
+                                <article class="flex flex-col gap-2 p-5 sm:flex-row sm:items-center sm:justify-between">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center gap-2 text-xs">
+                                            <span class={`rounded border px-2 py-0.5 font-medium ${typeMeta.badgeClass}`}>
+                                                {typeMeta.label}
+                                            </span>
+                                            {dVal && (
+                                                <time class="text-slate-400" datetime={new Date(dVal).toISOString()}>
+                                                    {new Date(dVal).toLocaleDateString("vi-VN")}
+                                                </time>
+                                            )}
+                                        </div>
+                                        <a href={postHref} class="mt-1 block text-lg font-bold text-slate-900 hover:underline">
+                                            {post.title}
+                                        </a>
+                                        <p class="mt-1 line-clamp-1 text-sm text-slate-600">{post.description}</p>
+                                    </div>
+                                    <div class="shrink-0 text-xs text-slate-500">
+                                        👁 {formatViews(post.views)} • {post.readingTime || 1} phút
+                                    </div>
+                                </article>
+                            )
+                        })}
+                    </div>
+                ) : (
+                    <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                        {gridPosts.map((post) => {
+                            const typeMeta = POST_TYPE_META[post.type || "blog"] || POST_TYPE_META.blog
+                            const postHref = joinPath(post.slug)
+                            const thumb = post.thumbnailUrl ? getAbsoluteUrl(post.thumbnailUrl) : ""
+                            const dVal = post.publishedAt || post.createdAt
+                            return (
+                                <article class="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-all hover:-translate-y-0.5 hover:shadow-md">
+                                    <a href={postHref} class="relative block aspect-[16/9] w-full overflow-hidden bg-slate-100">
+                                        {thumb ? (
+                                            <img
+                                                src={thumb}
+                                                alt={post.title}
+                                                loading="lazy"
+                                                decoding="async"
+                                                class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                            />
+                                        ) : (
+                                            <div class="flex h-full w-full items-center justify-center text-slate-300 text-sm">
+                                                No image
+                                            </div>
+                                        )}
+                                        <span
+                                            class={`absolute left-3 top-3 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${typeMeta.badgeClass}`}
+                                        >
+                                            {typeMeta.label}
+                                        </span>
+                                    </a>
+                                    <div class="flex flex-1 flex-col p-5">
+                                        <a href={postHref}>
+                                            <h2 class="line-clamp-2 text-lg font-bold leading-snug text-slate-900 group-hover:text-blue-600">
+                                                {post.title}
+                                            </h2>
+                                        </a>
+                                        <p class="mt-2 line-clamp-2 flex-1 text-sm text-slate-600">
+                                            {post.description}
+                                        </p>
+                                        <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+                                            <div class="flex items-center gap-3">
+                                                <a
+                                                    href={buildHref({ author: post.authorName, page: "" })}
+                                                    class="font-medium text-slate-700 hover:underline"
+                                                >
+                                                    {post.authorName}
+                                                </a>
+                                                <span>👁 {formatViews(post.views)}</span>
+                                                <span>{post.readingTime || 1} phút</span>
+                                            </div>
+                                            {dVal && (
+                                                <time datetime={new Date(dVal).toISOString()}>
+                                                    {new Date(dVal).toLocaleDateString("vi-VN")}
+                                                </time>
+                                            )}
+                                        </div>
+                                    </div>
+                                </article>
+                            )
+                        })}
+                    </div>
+                )
+            }
+
+            {
+                totalPages > 1 && (
+                    <nav class="mt-10 flex items-center justify-center gap-2">
+                        {page > 1 && (
+                            <a
+                                href={buildHref({ page: String(page - 1) })}
+                                class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium"
+                            >
+                                Trước
+                            </a>
+                        )}
+                        <span class="px-3 text-sm text-slate-600">
+                            Trang {page} / {totalPages}
+                        </span>
+                        {page < totalPages && (
+                            <a
+                                href={buildHref({ page: String(page + 1) })}
+                                class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium"
+                            >
+                                Tiếp
+                            </a>
+                        )}
+                    </nav>
+                )
+            }
+        </main>
+
+        <footer class="mt-auto border-t bg-white py-8 text-sm text-slate-500">
+            <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6 lg:px-8">
+                <span>{footerText}</span>
+                <div class="flex flex-wrap items-center gap-4 text-xs">
+                    {
+                        footerLinks.map((fl) => (
+                            <a href={fl.href} class="hover:text-slate-900">
+                                {fl.label}
+                            </a>
+                        ))
+                    }
+                    <a href={joinPath("sitemap.xml")} class="hover:text-slate-900">Sitemap</a>
+                    <a href={joinPath("llms.txt")} class="hover:text-slate-900">llms.txt</a>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>
